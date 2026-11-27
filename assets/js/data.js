@@ -317,8 +317,9 @@ const RESMED_OUR_AGENTS = new Set(['Admin', 'Sagarika Bose', 'Avijit Dey', 'Guls
 // the residual Agent-missed count otherwise includes every one of those.
 // Kavneet Kaur / Anchal Singh are the departed agents Kajal Koshyari / Pooja
 // replaced (Oct 2026) -- kept here too so their earlier-in-month history
-// stays attributed to them instead of collapsing into "Non OM Agents".
-const PSRI_OUR_AGENTS = new Set(['Abhishek Raj', 'Abhishek Sharma', 'Kajal Koshyari', 'Kavneet Kaur', 'Monika Rani', 'Pooja', 'Anchal Singh', 'Sameer', 'Shivani khandelwal', 'Suraj']);
+// stays attributed to them instead of collapsing into "Non OM Agents". Same
+// reasoning for Sameer, replaced by Mukul Chand (Nov 2026).
+const PSRI_OUR_AGENTS = new Set(['Abhishek Raj', 'Abhishek Sharma', 'Kajal Koshyari', 'Kavneet Kaur', 'Monika Rani', 'Mukul Chand', 'Pooja', 'Anchal Singh', 'Sameer', 'Shivani khandelwal', 'Suraj']);
 // Looked up by processName wherever a metric needs to be restricted to a
 // process's own known roster instead of everyone sharing its telephony
 // line -- add an entry here (and build the matching Set above) as each
@@ -486,9 +487,9 @@ function aggregateProcess(rows, processName) {
   // (queue_duration_raw, the telephony provider's own queue-in -> queue-out
   // duration -- NOT ring_start_time -> start_time, which is the separate
   // Avg Pick Time metric below) of 15 seconds or less. The denominator
-  // (sla15sPercent below, near the return) is OFFERED = ib + totalMissed,
-  // deliberately reusing IB Bifurcation's own Answered/Missed fields rather
-  // than this working-hours pair, per explicit request.
+  // (sla15sPercent below, near the return) is Answer + Queue Missed (WH) +
+  // Agent Missed (WH) -- excludes IVR Missed and Service Missed (WH), per
+  // explicit request (those never reached a human/queue decision point).
   const ibAnsweredWorkingHours = sumProcessDayConstant(daily, "IB Answered Working Hours");
   const sla15sAnsweredWorkingHours = sumProcessDayConstant(daily, "SLA 15s Answered Working Hours");
   // Avg Pick Time (Step16) -- ring_start_time -> start_time per real agent
@@ -587,15 +588,16 @@ function aggregateProcess(rows, processName) {
     ibAnsweredWorkingHours, sla15sAnsweredWorkingHours,
     // SLA denominator is OFFERED, not answered-only -- offered = ib (IB
     // Bifurcation's "Answered", unfiltered, same figure in every process)
-    // + missedWorkingHours (the WORKING-HOURS-ONLY missed count from the
-    // Missed WH/NWH split, NOT IB Bifurcation's own "Missed" bar, which
-    // also includes non-working-hours misses that were never answerable in
-    // the first place and shouldn't count against SLA). Both inputs go
-    // through the same date-range/process selection as everywhere else on
-    // the dashboard, so this always matches what's on screen.
-    sla15sOfferedForPercent: ib + missedWorkingHours,
-    sla15sPercent: (ib + missedWorkingHours) > 0
-      ? sla15sAnsweredWorkingHours / (ib + missedWorkingHours) : 0,
+    // + queueMissedWh + agentMissedIbWh. Deliberately excludes IVR Missed
+    // and Service Missed (WH): those never reached a human/queue decision
+    // point, so they shouldn't count against the 15s SLA ratio. Previously
+    // this used the full missedWorkingHours (Queue+IVR+Service+Agent) --
+    // changed per explicit request to Answer + Queue Missed + Agent Missed
+    // only. Both inputs go through the same date-range/process selection as
+    // everywhere else on the dashboard, so this always matches what's on screen.
+    sla15sOfferedForPercent: ib + queueMissedWh + agentMissedIbWh,
+    sla15sPercent: (ib + queueMissedWh + agentMissedIbWh) > 0
+      ? sla15sAnsweredWorkingHours / (ib + queueMissedWh + agentMissedIbWh) : 0,
     // Process-level Avg Pick Time (ring_start_time -> start_time), replacing
     // the Sheet-sourced APT KPI card -- blended across IB+OB, with the IB/OB
     // split shown alongside it. `apt` (Sheet-sourced, per-agent) is left
@@ -1061,7 +1063,7 @@ async function fetchTrackerInsights(processName, from, to) {
     return aggregateTrackerInsights(results.flat());
   } catch (err) {
     console.error('fetchTrackerInsights failed:', err);
-    return { training: [], quality: [], downtime: [], conversions: [], obActivity: [], hourlyMissed: [], freshCallsComparison: [], stgTagging: [], psriAppointments: [], psriCrmCases: [], psriIncompleteCases: [], emailProductivity: [], appreciation: [], escalation: [] };
+    return { training: [], quality: [], qualityBreakdown: [], downtime: [], conversions: [], obActivity: [], hourlyMissed: [], freshCallsComparison: [], stgTagging: [], psriAppointments: [], psriCrmCases: [], psriIncompleteCases: [], emailProductivity: [], appreciation: [], escalation: [] };
   }
 }
 
@@ -1073,6 +1075,15 @@ function aggregateTrackerInsights(rows) {
   const quality = rows.filter(r => r.metric_type === 'quality').map(r => ({
     agent: normalizeAgentName(r.process_name, r.agent_name), process: r.process_name, avgPercentage: Number(r.score) || 0,
     totalScore: Number(r.value) || 0, count: Number(r.cnt) || 0, category: r.category || 'Call'
+  })).filter(o => passesResmedAllowlist(o.process, o.agent) && !isTransferPseudoAgent(o.agent));
+  // Agent-wise average of each individual rubric parameter (e.g. Script
+  // Adherence, CRM Tagging), pulled from quality_audit.scores server-side --
+  // only populated for processes tracker_quality_webhook.json's
+  // SCORE_PARAMS_BY_PROCESS lists (Baxter for now). Empty array for every
+  // other process, same as any other tracker-insight metric_type with no rows.
+  const qualityBreakdown = rows.filter(r => r.metric_type === 'quality_breakdown').map(r => ({
+    agent: normalizeAgentName(r.process_name, r.agent_name), process: r.process_name,
+    parameter: r.category, avgScore: Number(r.score) || 0, count: Number(r.cnt) || 0
   })).filter(o => passesResmedAllowlist(o.process, o.agent) && !isTransferPseudoAgent(o.agent));
   const downtime = rows.filter(r => r.metric_type === 'downtime').map(r => ({
     agent: normalizeAgentName(r.process_name, r.agent_name), process: r.process_name, category: r.category || 'Unspecified',
@@ -1153,7 +1164,7 @@ function aggregateTrackerInsights(rows) {
   const escalation = rows.filter(r => r.metric_type === 'escalation').map(r => ({
     agent: normalizeAgentName(r.process_name, r.agent_name), process: r.process_name, count: Number(r.value) || 0
   })).filter(o => passesResmedAllowlist(o.process, o.agent) && !isTransferPseudoAgent(o.agent));
-  return { training, quality, downtime, conversions, obActivity, hourlyMissed, freshCallsComparison, stgTagging, psriAppointments, psriCrmCases, psriIncompleteCases, emailProductivity, appreciation, escalation };
+  return { training, quality, qualityBreakdown, downtime, conversions, obActivity, hourlyMissed, freshCallsComparison, stgTagging, psriAppointments, psriCrmCases, psriIncompleteCases, emailProductivity, appreciation, escalation };
 }
 
 /* ── EXPORT GLOBALLY ── */

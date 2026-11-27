@@ -608,7 +608,7 @@ function renderDashboard() {
         if (insights.training && insights.training.length) window.CHARTS.renderTrainingByAgent('trainingByAgentChart', toAvgRows(insights.training), isDarkNow);
       }
       if (qualityEl) {
-        qualityEl.innerHTML = buildQualityInsights(insights.quality);
+        qualityEl.innerHTML = buildQualityInsights(insights.quality, insights.qualityBreakdown);
         if (insights.quality && insights.quality.length) window.CHARTS.renderQualityRatio('qualityRatioChart', insights.quality, isDarkNow);
       }
       if (downtimeEl) {
@@ -1346,7 +1346,38 @@ function buildTrainingInsights(training) {
    with a note below the chart if any exist. */
 const AUDIT_CHANNEL_ICON = { Call: 'ti-phone', Email: 'ti-mail', Chat: 'ti-message-circle' };
 const AUDIT_CHANNEL_ORDER = ['Call', 'Email', 'Chat'];
-function buildQualityInsights(quality) {
+/* Agent-wise average per rubric parameter (e.g. Script Adherence, CRM
+   Tagging), not just the overall quality %. Only populated for processes
+   tracker_quality_webhook.json's SCORE_PARAMS_BY_PROCESS lists (Baxter for
+   now) -- empty/undefined for everyone else, so this renders nothing then. */
+function buildQualityBreakdownTable(breakdown) {
+  if (!breakdown || !breakdown.length) return '';
+  const parameters = [];
+  breakdown.forEach(b => { if (!parameters.includes(b.parameter)) parameters.push(b.parameter); });
+  const byAgent = new Map();
+  breakdown.forEach(b => {
+    if (!byAgent.has(b.agent)) byAgent.set(b.agent, {});
+    byAgent.get(b.agent)[b.parameter] = b;
+  });
+  const agents = [...byAgent.keys()].sort();
+  const rows = agents.map(agent => {
+    const cells = parameters.map(p => {
+      const cell = byAgent.get(agent)[p];
+      return `<td>${cell ? cell.avgScore.toFixed(1) + ' / 10' : '-'}</td>`;
+    }).join('');
+    const auditCount = Math.max(...parameters.map(p => (byAgent.get(agent)[p] || {}).count || 0));
+    return `<tr><td>${agent}</td>${cells}<td>${auditCount}</td></tr>`;
+  }).join('');
+  return `
+    <div style="font-weight:600;margin:18px 0 8px;">Parameter-wise breakdown — agent average</div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Agent</th>${parameters.map(p => `<th>${p}</th>`).join('')}<th>Audits</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
+}
+function buildQualityInsights(quality, qualityBreakdown) {
   if (!quality || !quality.length) return '<div style="text-align:center;padding:30px;color:var(--muted);">No quality audits logged for this range.</div>';
 
   const chartRows = quality.filter(q => AUDIT_CHANNEL_ORDER.includes(q.category));
@@ -1384,6 +1415,7 @@ function buildQualityInsights(quality) {
     <div class="stat-group-row" style="margin-bottom:14px;">${summaryCards}</div>
     <div class="chart-container" id="qualityRatioChart" style="height:${Math.max(180, agentCount * rowsPerAgent * 26)}px;margin-bottom:4px;"></div>
     ${otherNote}
+    ${buildQualityBreakdownTable(qualityBreakdown)}
     ${detailsWrap('Quality detail — agent &amp; channel wise', `<div class="table-wrap">
       <table>
         <thead><tr><th>Agent</th><th>Channel</th><th>Audits</th><th>Quality Ratio</th></tr></thead>
