@@ -1026,6 +1026,13 @@ async function fetchPsriAttendance(from, to) {
       agent: normalizeAgentName('PSRI', r.agentName),
       status: r.attnStatus || null,
       isLate: (r.isLate === null || r.isLate === undefined) ? null : Number(r.isLate) > 0,
+      // hasShift: a real roster window was parsed for this day (excludes
+      // Week Off/Leave/NA rows, which have a Roster cell but not a "HH:MM to
+      // HH:MM" shift). loggedIn: they actually have a SparkTG login time
+      // that day, shift or not. Used for the Total Rostered / Total Logged
+      // In / Late Logins stat bar.
+      hasShift: !!r.rosterStart,
+      loggedIn: !!r.actualLogin,
       count: 1
     }));
   } catch (err) {

@@ -691,6 +691,18 @@ function renderDashboard() {
         const subEl = document.getElementById('lateLoginSub');
         if (countEl) countEl.textContent = lateDays;
         if (subEl) subEl.textContent = `${lateDays} of ${shiftDays} shift-days · vs each day's own roster start`;
+
+        // Total Rostered / Total Logged In / Late Logins -- rostered-days
+        // count (excludes Week Off/Leave rows with no real shift window),
+        // not headcount, so a multi-day range sums agent-days the same way
+        // shiftDays/lateDays above do.
+        const totalRostered = attendance.reduce((s, a) => s + (a.hasShift ? a.count : 0), 0);
+        const totalLoggedIn = attendance.reduce((s, a) => s + (a.loggedIn ? a.count : 0), 0);
+        if (document.getElementById('statChartAttendance')) {
+          window.CHARTS.renderStatBar('statChartAttendance', ['Rostered', 'Logged In', 'Late'],
+            [totalRostered, totalLoggedIn, lateDays],
+            ['rgba(37,99,235,0.75)', 'rgba(5,150,105,0.75)', 'rgba(220,38,38,0.75)'], isDarkNow);
+        }
       }
     })
     : Promise.resolve();
@@ -1225,7 +1237,11 @@ function buildTopStatGroups(d, processName) {
     <div class="stat-group-card">
       <div class="stat-group-title"><i class="ti ti-clock-off"></i> Missed — Working / Non-Working Hours</div>
       <div class="stat-group-chart" id="statChartMissedHours"></div>
-    </div>${processName !== 'PSRI' ? `
+    </div>${processName === 'PSRI' ? `
+    <div class="stat-group-card">
+      <div class="stat-group-title"><i class="ti ti-calendar-event"></i> Attendance — Roster vs Login</div>
+      <div class="stat-group-chart" id="statChartAttendance"></div>
+    </div>` : ''}${processName !== 'PSRI' ? `
     <div class="stat-group-card">
       <div class="stat-group-title"><i class="ti ti-mail"></i> Emails Handled</div>
       <div id="emailsHandledCount" style="font-size:26px;font-weight:800;letter-spacing:-0.02em;line-height:1;">${d.emailSentCount || 0}</div>${processName !== 'LOTS' ? `
