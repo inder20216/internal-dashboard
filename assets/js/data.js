@@ -982,6 +982,33 @@ async function fetchPsriObDetail(from, to) {
   }
 }
 
+/* PSRI Attendance -- Roster vs actual (SparkTG + biometric) login, read LIVE
+   from the SharePoint Attendance Tracker Excel on every call (no staging
+   table -- see psri_attendance_webhook.json) scoped to the dashboard's
+   selected date range. One row per agent per tracked day. status is that
+   day's ATTN value (P/WO/A/HD...); isLate is true/false only on days with a
+   real roster shift window and null on Week off/Training/NA days (nothing to
+   be late against), so the late-rate denominator is days with isLate !== null,
+   not every tracked day. PSRI only. */
+async function fetchPsriAttendance(from, to) {
+  try {
+    const params = new URLSearchParams({ from, to });
+    const res = await fetch(`${INSIGHTS_BASE}psri-attendance?${params.toString()}`);
+    if (!res.ok) throw new Error(`psri-attendance ${res.status}`);
+    const data = await res.json();
+    const rows = Array.isArray(data) ? data : (Array.isArray(data.data) ? data.data : []);
+    return rows.map(r => ({
+      agent: normalizeAgentName('PSRI', r.agentName),
+      status: r.attnStatus || null,
+      isLate: (r.isLate === null || r.isLate === undefined) ? null : Number(r.isLate) > 0,
+      count: 1
+    }));
+  } catch (err) {
+    console.error('fetchPsriAttendance failed:', err);
+    return [];
+  }
+}
+
 /* VMM Agent Productivity extras (Case Update / Case Logged Email / Resolved /
    Reminder) -- queried live from VMM's own CRM database (a separate MySQL
    instance from combined_summary), keyed by date+agent name the same way the
@@ -1174,7 +1201,7 @@ const APP_DATA = {
   fetchData, toNumber, formatPercent, excelDayToSeconds, secondsToHms,
   avgSeconds, sumSeconds, toSeconds, parseTimeToSeconds, computeDefaultRange,
   agentName, hasActivity, rowsInRange, latestActiveDate, parseLoginHour, emailHandled, normalizeAgentName,
-  fetchTrackerInsights, fetchHstSummary, fetchHstAllocationReport, fetchPsriObDetail, fetchVmmProductivity, fetchNihonProductivity, fetchInfresProductivity
+  fetchTrackerInsights, fetchHstSummary, fetchHstAllocationReport, fetchPsriObDetail, fetchPsriAttendance, fetchVmmProductivity, fetchNihonProductivity, fetchInfresProductivity
 };
 // sumNumber/avgNumber/sumSecondsRaw are used internally but also exposed for app.js
 APP_DATA.sumNumber = sumNumber;

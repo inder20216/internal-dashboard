@@ -415,6 +415,12 @@ function renderDashboard() {
       </div>
     </div>` : ''}
 
+    ${processName === 'PSRI' ? `
+    <div class="panel">
+      <div class="panel-header"><i class="ti ti-calendar-event"></i> Attendance — Roster vs Actual Login (Agent Wise)</div>
+      <div class="panel-body" id="attendanceInsightsBody"><div style="text-align:center;padding:20px;color:var(--muted);">Loading…</div></div>
+    </div>` : ''}
+
     ${processName ? `
     <div class="grid-2">
       <div class="panel">
@@ -669,6 +675,24 @@ function renderDashboard() {
     })
     : Promise.resolve();
 
+  // PSRI Attendance -- Roster vs actual login, read live from Excel on every
+  // request (no staging table, see psri_attendance_webhook.json/fetchPsriAttendance).
+  const psriAttendanceReady = processName === 'PSRI'
+    ? data.fetchPsriAttendance(range.from, range.to).then(attendance => {
+      const attendanceEl = document.getElementById('attendanceInsightsBody');
+      if (attendanceEl) attendanceEl.innerHTML = buildAttendanceInsights(attendance);
+      // Override the KPI card's fixed-9:30 count/label with the roster-based figure.
+      if (attendance && attendance.length) {
+        const lateDays = attendance.reduce((s, a) => s + (a.isLate ? a.count : 0), 0);
+        const shiftDays = attendance.reduce((s, a) => s + (a.isLate !== null ? a.count : 0), 0);
+        const countEl = document.getElementById('lateLoginCount');
+        const subEl = document.getElementById('lateLoginSub');
+        if (countEl) countEl.textContent = lateDays;
+        if (subEl) subEl.textContent = `${lateDays} of ${shiftDays} shift-days · vs each day's own roster start`;
+      }
+    })
+    : Promise.resolve();
+
   // HST Fulfilment (ResMed only) -- separate fetch/render chain since its data
   // shape doesn't fit the generic tracker-insights pipeline above.
   // Only "HST Counts -- Lead Source Wise" is scoped to the dashboard's
@@ -772,7 +796,7 @@ function renderDashboard() {
     })
     : Promise.resolve();
 
-  data.dashboardRenderReady = Promise.all([chartsReady, insightsReady, psriObDetailReady, hstReady, hstAllocationReady, vmmProductivityReady, nihonProductivityReady, infresProductivityReady]);
+  data.dashboardRenderReady = Promise.all([chartsReady, insightsReady, psriObDetailReady, psriAttendanceReady, hstReady, hstAllocationReady, vmmProductivityReady, nihonProductivityReady, infresProductivityReady]);
 }
 
 /* ── AGENT BENCHMARK ── */
@@ -1154,16 +1178,20 @@ function buildKPICards(d, prevData) {
     </div>`;
 
   // Based on Login Time crossing 9:30am per day/agent -- counts whatever
-  // attendance data (Login Time) is currently present in combined_summary;
-  // relabel/rewire this if a dedicated attendance source is added later.
+  // attendance data (Login Time) is currently present in combined_summary.
+  // For PSRI, this gets overridden once the roster-based attendance_summary
+  // data arrives (see insightsReady in renderDashboard) -- that compares each
+  // day's actual login against THAT DAY's own roster start time instead of a
+  // fixed company-wide 9:30 threshold, so it's a fairer per-agent definition
+  // of "late" than this fallback.
   const lateLoginHtml = `<div class="kpi-card status-neutral">
       <div class="kpi-accent" style="background:var(--accent);"></div>
       <div class="kpi-header">
         <div class="kpi-icon-wrap" style="background:rgba(217,119,6,0.08);color:#d97706;"><i class="ti ti-clock-exclamation"></i></div>
       </div>
       <div class="kpi-label">Total Late Login</div>
-      <div class="kpi-value">${d.lateLogin || 0}</div>
-      <div class="kpi-sub">Logins after 9:30 AM</div>
+      <div class="kpi-value" id="lateLoginCount">${d.lateLogin || 0}</div>
+      <div class="kpi-sub" id="lateLoginSub">Logins after 9:30 AM</div>
     </div>`;
 
   return statusHtml + trendHtml + pickTimeHtml + callbackHtml + lateLoginHtml;
@@ -1420,6 +1448,55 @@ function buildQualityInsights(quality, qualityBreakdown) {
       <table>
         <thead><tr><th>Agent</th><th>Channel</th><th>Audits</th><th>Quality Ratio</th></tr></thead>
         <tbody>${sorted.map(q => `<tr><td>${q.agent}</td><td>${q.category}</td><td>${q.count}</td><td>${(q.avgPercentage * 100).toFixed(1)}%</td></tr>`).join('')}</tbody>
+      </table>
+    </div>`)}`;
+}
+
+/* Agent-wise attendance (PSRI first), from calls.attendance_summary via the
+   tracker-insights webhook -- one row per agent per tracked day, synced from
+   the TL-maintained SharePoint Attendance Tracker (see psri_attendance_sync.json).
+   status is that day's ATTN value (P/WO/A/HD...); isLate is true/false only on
+   days with a real roster shift window and null on Week off/Training/NA days
+   (nothing to be late against) -- so the late-rate denominator (shiftDays) is
+   days with a non-null isLate, not every tracked day. */
+function buildAttendanceInsights(attendance) {
+  if (!attendance || !attendance.length) return '<div style="text-align:center;padding:30px;color:var(--muted);">No attendance data synced for this range.</div>';
+
+  const byAgent = new Map();
+  attendance.forEach(a => {
+    if (!byAgent.has(a.agent)) byAgent.set(a.agent, { agent: a.agent, daysTracked: 0, shiftDays: 0, lateDays: 0, statusCounts: {} });
+    const g = byAgent.get(a.agent);
+    g.daysTracked += a.count;
+    if (a.isLate !== null) { g.shiftDays += a.count; if (a.isLate) g.lateDays += a.count; }
+    const key = a.status || 'Unspecified';
+    g.statusCounts[key] = (g.statusCounts[key] || 0) + a.count;
+  });
+  const agents = [...byAgent.values()].sort((a, b) => b.lateDays - a.lateDays);
+
+  const totalShiftDays = agents.reduce((s, a) => s + a.shiftDays, 0);
+  const totalLateDays = agents.reduce((s, a) => s + a.lateDays, 0);
+  const totalTracked = agents.reduce((s, a) => s + a.daysTracked, 0);
+  const presentDays = agents.reduce((s, a) => s + (a.statusCounts['P'] || 0), 0);
+  const lateRate = totalShiftDays > 0 ? (totalLateDays / totalShiftDays * 100) : 0;
+  const attendanceRate = totalTracked > 0 ? (presentDays / totalTracked * 100) : 0;
+
+  const allStatuses = [...new Set(attendance.map(a => a.status || 'Unspecified'))];
+
+  return `
+    <div class="stat-group-row" style="margin-bottom:14px;">
+      <div class="stat-group-card">
+        <div class="stat-group-title"><i class="ti ti-calendar-check"></i> Attendance — Roster vs Actual Login</div>
+        <div class="stat-group-values">
+          <div class="stat-group-item"><div class="v">${attendanceRate.toFixed(1)}%</div><div class="l">Present Rate</div></div>
+          <div class="stat-group-item"><div class="v">${lateRate.toFixed(1)}%</div><div class="l">Late Rate (of shift days)</div></div>
+          <div class="stat-group-item"><div class="v">${totalLateDays}</div><div class="l">Late Days</div></div>
+        </div>
+      </div>
+    </div>
+    ${detailsWrap('Attendance detail — agent wise', `<div class="table-wrap">
+      <table>
+        <thead><tr><th>Agent</th><th>Days Tracked</th>${allStatuses.map(s => `<th>${s}</th>`).join('')}<th>Late Days</th><th>Late %</th></tr></thead>
+        <tbody>${agents.map(a => `<tr><td>${a.agent}</td><td>${a.daysTracked}</td>${allStatuses.map(s => `<td>${a.statusCounts[s] || 0}</td>`).join('')}<td>${a.lateDays}</td><td>${a.shiftDays > 0 ? (a.lateDays / a.shiftDays * 100).toFixed(1) + '%' : '-'}</td></tr>`).join('')}</tbody>
       </table>
     </div>`)}`;
 }
