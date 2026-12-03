@@ -1024,8 +1024,13 @@ async function fetchPsriAttendance(from, to) {
     // was silently rendering as a fake "0 of 0 shift-days" entry).
     return rows.filter(r => r && !r.debug && r.agentName).map(r => ({
       agent: normalizeAgentName('PSRI', r.agentName),
+      date: r.reportDate || null,
       status: r.attnStatus || null,
       isLate: (r.isLate === null || r.isLate === undefined) ? null : Number(r.isLate) > 0,
+      // Seconds past roster start the login landed (1-minute grace already
+      // applied server-side before isLate is set) -- used to show how late,
+      // not just whether late.
+      lateBySec: (r.lateBySec === null || r.lateBySec === undefined) ? null : Number(r.lateBySec),
       // hasShift: a real roster window was parsed for this day (excludes
       // Week Off/Leave/NA rows, which have a Roster cell but not a "HH:MM to
       // HH:MM" shift). loggedIn: they actually have a SparkTG login time
@@ -1033,6 +1038,8 @@ async function fetchPsriAttendance(from, to) {
       // In / Late Logins stat bar.
       hasShift: !!r.rosterStart,
       loggedIn: !!r.actualLogin,
+      rosterStart: r.rosterStart || null,
+      actualLogin: r.actualLogin || null,
       count: 1
     }));
   } catch (err) {

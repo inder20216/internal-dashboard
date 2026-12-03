@@ -1,0 +1,364 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "psri-attendance",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "paw-webhook-0000-0000-000000000001",
+      "name": "On Attendance Request - PSRI",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -900,
+        320
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "paw-manualtrigger-0000-0000-000000000013",
+      "name": "Manual Trigger (Test)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -900,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Lets you test this workflow exactly like the No-Show/Leads syncs -- one\n// click, instant full-chain run, no real HTTP request needed. Edit from/to\n// below before each manual test.\nreturn [{ json: { query: { from: '2026-11-20', to: '2026-11-28' } } }];"
+      },
+      "id": "paw-mockquery-0000-0000-000000000014",
+      "name": "Mock Test Query",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -700,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// The ONLY node that reads $('<trigger node>') directly -- webhook/manual\n// trigger nodes need a genuinely fresh execution to have data (unlike a\n// regular Code/HTTP node, whose last cached run is readable any time), so\n// isolating that read here means every OTHER node below can be tested with\n// a plain \"Execute step\" without needing a full workflow run first.\nfunction getTriggerQuery() {\n  try { return $('On Attendance Request - PSRI').first().json.query || {}; } catch (e) {}\n  try { return $('Mock Test Query').first().json.query || {}; } catch (e) {}\n  return {};\n}\nconst q = getTriggerQuery();\n\n// Accepts either 'YYYY-MM-DD' (what the dashboard always sends) or\n// 'DD-MM-YYYY' (what a human tends to type when testing manually, matching\n// the dashboard's own displayed date format) -- whichever segment is 4\n// digits is the year.\nfunction normalizeDateStr(s) {\n  if (!s) return s;\n  const parts = String(s).trim().split('-');\n  if (parts[0].length === 4) return parts.map((p, i) => i === 0 ? p : p.padStart(2, '0')).join('-');\n  const [d, m, y] = parts;\n  return `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;\n}\nconst from = normalizeDateStr(q.from);\nconst to = normalizeDateStr(q.to);\n\nfunction dateStrToSerial(s) {\n  const [y, m, d] = s.split('-').map(Number);\n  return Math.round(Date.UTC(y, m - 1, d) / 86400000) + 25569;\n}\nconst fromSerial = from ? dateStrToSerial(from) : null;\nconst toSerial = to ? dateStrToSerial(to) : null;\n\nreturn [{ json: { from, to, fromSerial, toSerial } }];"
+      },
+      "id": "paw-queryparams-0000-0000-000000000015",
+      "name": "Get Query Params",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -500,
+        620
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const link = 'https://openmindservices.sharepoint.com/:x:/r/sites/MISAnalytics-PSRIMIS/Shared%20Documents/PSRI%20MIS/Attendance%20Tracker%20-%20PSRI%20-%202026.xlsx?d=w6bd1cda1f1b64ed28aa00cbd43f65fbc&csf=1&web=1&e=OOhFoq';\nconst b64 = Buffer.from(link).toString('base64')\n  .replace(/=+$/, '').replace(/\\//g, '_').replace(/\\+/g, '-');\nreturn [{ json: { shareId: 'u!' + b64 } }];"
+      },
+      "id": "paw-share-0000-0000-000000000002",
+      "name": "Share Link",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -500,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://graph.microsoft.com/v1.0/shares/{{ $json.shareId }}/driveItem",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "microsoftExcelOAuth2Api",
+        "options": {}
+      },
+      "id": "paw-getfile-0000-0000-000000000003",
+      "name": "Get Shared Files",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -300,
+        420
+      ],
+      "credentials": {
+        "microsoftExcelOAuth2Api": {
+          "id": "9h6JE7fPppphMhCn",
+          "name": "Inder excel access"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\n\nif (d.error) {\n  throw new Error('Graph error: ' + JSON.stringify(d.error));\n}\n\nconst driveId = d.remoteItem?.parentReference?.driveId || d.parentReference?.driveId;\nconst itemId = d.remoteItem?.id || d.id;\n\nif (!driveId || !itemId) {\n  throw new Error('driveId/itemId missing. Response was: ' + JSON.stringify(d));\n}\n\nreturn [{ json: { name: d.name, driveId: driveId, itemId: itemId } }];"
+      },
+      "id": "paw-findfile-0000-0000-000000000004",
+      "name": "Find File",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -100,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://graph.microsoft.com/v1.0/drives/{{ $json.driveId }}/items/{{ $json.itemId }}/workbook/worksheets",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "microsoftExcelOAuth2Api",
+        "options": {}
+      },
+      "id": "paw-getworksheets-0000-0000-000000000005",
+      "name": "Get Worksheets",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        100,
+        420
+      ],
+      "credentials": {
+        "microsoftExcelOAuth2Api": {
+          "id": "9h6JE7fPppphMhCn",
+          "name": "Inder excel access"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const SHEET_NAME = 'Attendance Summary';\nconst sheets = $input.first().json.value || [];\nconst f = $('Find File').first().json;\nconst sheet = sheets.find(s => s.name === SHEET_NAME);\nif (!sheet) throw new Error('Sheet not found: ' + SHEET_NAME + '. Available: ' + sheets.map(s => s.name).join(', '));\nreturn [{ json: { driveId: f.driveId, itemId: f.itemId, sheetName: sheet.name } }];"
+      },
+      "id": "paw-picksheet-0000-0000-000000000006",
+      "name": "Pick Sheet",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        300,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://graph.microsoft.com/v1.0/drives/{{ $json.driveId }}/items/{{ $json.itemId }}/workbook/worksheets/{{ encodeURIComponent($json.sheetName) }}/usedRange?$select=values",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "microsoftExcelOAuth2Api",
+        "options": {}
+      },
+      "id": "paw-gettable-0000-0000-000000000007",
+      "name": "Get Sheet Data",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        500,
+        420
+      ],
+      "credentials": {
+        "microsoftExcelOAuth2Api": {
+          "id": "9h6JE7fPppphMhCn",
+          "name": "Inder excel access"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const values = $input.first().json.values || [];\nif (values.length < 2) return [];\nconst headers = values[0].map(h => String(h).trim());\nreturn values.slice(1).map(row => Object.fromEntries(headers.map((h, i) => [h, row[i]]))).map(r => ({ json: r }));"
+      },
+      "id": "paw-rowstojson-0000-0000-000000000008",
+      "name": "Rows to JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Just the date filter -- proven working on its own. Reads the\n// already-computed serials from \"Get Query Params\" (a regular Code node,\n// not a trigger, so freely testable via \"Execute step\").\nconst p = $('Get Query Params').first().json;\nconst fromSerial = p.fromSerial;\nconst toSerial = p.toSerial;\n\nconst matched = items.filter(i => {\n  const s = Number(i.json['Date']);\n  return Number.isFinite(s) && fromSerial !== null && toSerial !== null && s >= fromSerial && s <= toSerial;\n});\n\nif (matched.length === 0) {\n  const allSerials = items.map(i => Number(i.json['Date'])).filter(Number.isFinite);\n  return [{ json: {\n    debug: true,\n    fromSerial, toSerial,\n    totalInputRows: items.length,\n    minSerialInSheet: allSerials.length ? Math.min(...allSerials) : null,\n    maxSerialInSheet: allSerials.length ? Math.max(...allSerials) : null\n  } }];\n}\n\nreturn matched;"
+      },
+      "id": "paw-filter-0000-0000-000000000016",
+      "name": "Filter By Date",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pure transformation -- takes already-date-filtered rows from \"Filter By\n// Date\" and turns them into the final shape. A debug object from that node\n// passes straight through unchanged (it has no 'Date'/'Roster' etc. fields\n// to transform).\nconst pad = n => String(n).padStart(2, '0');\nfunction serialToDateStr(serial) {\n  const d = new Date((serial - 25569) * 86400000);\n  return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());\n}\nfunction serialToTime(v) {\n  if (v === null || v === undefined || v === '') return null;\n  const n = Number(v);\n  if (!Number.isFinite(n)) return null;\n  let totalSec = Math.round((n % 1) * 86400);\n  const h = Math.floor(totalSec / 3600); totalSec -= h * 3600;\n  const m = Math.floor(totalSec / 60); const s = totalSec - m * 60;\n  return pad(h) + ':' + pad(m) + ':' + pad(s);\n}\nfunction serialToSeconds(v) {\n  if (v === null || v === undefined || v === '') return null;\n  const n = Number(v);\n  return Number.isFinite(n) ? Math.round(n * 86400) : null;\n}\nconst ROSTER_RE = /^(\\d{1,2}):(\\d{2})\\s*to\\s*(\\d{1,2}):(\\d{2})$/i;\nfunction parseRosterWindow(text) {\n  const m = ROSTER_RE.exec(String(text || '').trim());\n  if (!m) return null;\n  return { start: pad(m[1]) + ':' + pad(m[2]) + ':00', end: pad(m[3]) + ':' + pad(m[4]) + ':00' };\n}\n// There is NO \"Name as per eazework\" column in the live sheet at all (that\n// was a wrong assumption carried over from an older reference file) -- the\n// only place the agent's name actually appears is baked into \"Helper\",\n// concatenated with that row's own date serial with no separator (e.g.\n// \"Monika Rani46346\", or \"Chetan Yogi 46349\" with a stray space before the\n// digits). Stripping the trailing digits (and any space before them)\n// recovers the real name.\nfunction nameFromHelper(helperRaw) {\n  return String(helperRaw || '').replace(/\\s*\\d+$/, '').trim();\n}\n\nreturn items.map(i => {\n  const r = i.json;\n  if (r.debug) return { json: r };\n  const dateSerial = Number(r['Date']);\n  const reportDate = serialToDateStr(dateSerial);\n  const rosterText = String(r['Roster'] || '').trim();\n  const window = parseRosterWindow(rosterText);\n  const actualLogin = serialToTime(r['Sprktg Login']);\n  const actualLogout = serialToTime(r['Sprktg Logout']);\n  // 1-minute grace period before a login counts as late -- an exact-second\n  // comparison (the old isLate) flagged logins like 09:00:10 against a\n  // 09:00:00 roster start, which is noise (sync/keystroke lag), not lateness.\n  function timeToSec(t) {\n    if (!t) return null;\n    const [h, m, s] = t.split(':').map(Number);\n    return h * 3600 + m * 60 + s;\n  }\n  const GRACE_SEC = 60;\n  const loginSec = timeToSec(actualLogin);\n  const rosterStartSec = window ? timeToSec(window.start) : null;\n  // How many seconds past roster start the login landed -- null when either\n  // side is missing (no shift window, or no login that day), so the\n  // dashboard can distinguish \"nothing to compare\" from \"exactly on time.\"\n  const lateBySec = (loginSec !== null && rosterStartSec !== null) ? (loginSec - rosterStartSec) : null;\n  const isLate = (lateBySec !== null) ? (lateBySec > GRACE_SEC ? 1 : 0) : null;\n  return { json: {\n    employeeCode: String(r['Employee Code'] || '').trim() || null,\n    agentName: nameFromHelper(r['Helper']),\n    reportDate,\n    rosterText,\n    rosterStart: window ? window.start : null,\n    rosterEnd: window ? window.end : null,\n    actualLogin, actualLogout,\n    totalLoginSec: serialToSeconds(r['Total Login Hours']),\n    breakSec: serialToSeconds(r['Break Time']),\n    attnStatus: String(r['ATTN'] || '').trim() || null,\n    isLate,\n    lateBySec,\n    remarks: r['Remarks'] || null\n  } };\n}).filter(r => r.json.debug || r.json.agentName);"
+      },
+      "id": "paw-compute-0000-0000-00000000a",
+      "name": "Compute Fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "allIncomingItems",
+        "options": {}
+      },
+      "id": "paw-respond-0000-0000-000000000012",
+      "name": "Respond With Attendance",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1700,
+        420
+      ]
+    }
+  ],
+  "connections": {
+    "On Attendance Request - PSRI": {
+      "main": [
+        [
+          {
+            "node": "Share Link",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Query Params",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger (Test)": {
+      "main": [
+        [
+          {
+            "node": "Mock Test Query",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mock Test Query": {
+      "main": [
+        [
+          {
+            "node": "Share Link",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Get Query Params",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Share Link": {
+      "main": [
+        [
+          {
+            "node": "Get Shared Files",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Shared Files": {
+      "main": [
+        [
+          {
+            "node": "Find File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find File": {
+      "main": [
+        [
+          {
+            "node": "Get Worksheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Worksheets": {
+      "main": [
+        [
+          {
+            "node": "Pick Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pick Sheet": {
+      "main": [
+        [
+          {
+            "node": "Get Sheet Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Sheet Data": {
+      "main": [
+        [
+          {
+            "node": "Rows to JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rows to JSON": {
+      "main": [
+        [
+          {
+            "node": "Filter By Date",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter By Date": {
+      "main": [
+        [
+          {
+            "node": "Compute Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Fields": {
+      "main": [
+        [
+          {
+            "node": "Respond With Attendance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "8442590b0e55dbd54e355747c7c925a75dfcef3563273e7cbd717163cbe23470"
+  }
+}

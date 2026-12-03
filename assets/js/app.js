@@ -695,9 +695,12 @@ function renderDashboard() {
         // Total Rostered / Total Logged In / Late Logins -- rostered-days
         // count (excludes Week Off/Leave rows with no real shift window),
         // not headcount, so a multi-day range sums agent-days the same way
-        // shiftDays/lateDays above do.
+        // shiftDays/lateDays above do. Logged In is scoped to rostered
+        // people only (hasShift && loggedIn) -- a logged-in agent with no
+        // roster shift entered that day (TL data-entry gap) shouldn't be
+        // able to push this above Rostered.
         const totalRostered = attendance.reduce((s, a) => s + (a.hasShift ? a.count : 0), 0);
-        const totalLoggedIn = attendance.reduce((s, a) => s + (a.loggedIn ? a.count : 0), 0);
+        const totalLoggedIn = attendance.reduce((s, a) => s + (a.hasShift && a.loggedIn ? a.count : 0), 0);
         if (document.getElementById('statChartAttendance')) {
           window.CHARTS.renderStatBar('statChartAttendance', ['Rostered', 'Logged In', 'Late'],
             [totalRostered, totalLoggedIn, lateDays],
@@ -1503,6 +1506,18 @@ function buildAttendanceInsights(attendance) {
 
   const allStatuses = [...new Set(attendance.map(a => a.status || 'Unspecified'))];
 
+  // Late-login instances -- agent + date + how late, one row per late
+  // shift-day (not aggregated per agent like the table below), sorted worst
+  // first. lateBySec comes from the webhook's roster-start comparison
+  // (1-minute grace already applied there), so every row here is a real
+  // late login, not sync/keystroke-lag noise.
+  const lateInstances = attendance.filter(a => a.isLate).sort((a, b) => (b.lateBySec || 0) - (a.lateBySec || 0));
+  const lateBySecToStr = sec => {
+    if (sec === null || sec === undefined) return '-';
+    const m = Math.floor(sec / 60), s = sec % 60;
+    return `${m}m ${s}s`;
+  };
+
   return `
     <div class="stat-group-row" style="margin-bottom:14px;">
       <div class="stat-group-card">
@@ -1514,6 +1529,12 @@ function buildAttendanceInsights(attendance) {
         </div>
       </div>
     </div>
+    ${lateInstances.length ? `<div class="table-wrap" style="margin-bottom:14px;">
+      <table>
+        <thead><tr><th>Agent</th><th>Date</th><th>Roster Start vs Login</th><th>Late By</th></tr></thead>
+        <tbody>${lateInstances.map(a => `<tr><td>${a.agent}</td><td>${a.date || '-'}</td><td>${a.rosterStart || '-'} → ${a.actualLogin || '-'}</td><td>${lateBySecToStr(a.lateBySec)}</td></tr>`).join('')}</tbody>
+      </table>
+    </div>` : ''}
     ${detailsWrap('Attendance detail — agent wise', `<div class="table-wrap">
       <table>
         <thead><tr><th>Agent</th><th>Days Tracked</th>${allStatuses.map(s => `<th>${s}</th>`).join('')}<th>Late Days</th><th>Late %</th></tr></thead>
