@@ -493,6 +493,16 @@ function aggregateProcess(rows, processName) {
   // explicit request (those never reached a human/queue decision point).
   const ibAnsweredWorkingHours = sumProcessDayConstant(daily, "IB Answered Working Hours");
   const sla15sAnsweredWorkingHours = sumProcessDayConstant(daily, "SLA 15s Answered Working Hours");
+  // Process-wide (unfiltered) twin of agentMissedIbWh above -- needed for the
+  // SLA denominator below, which must stay on the same unfiltered basis as
+  // ibAnsweredWorkingHours/sla15sAnsweredWorkingHours (both computed straight
+  // off the CDR, with no per-agent-row filtering). agentMissedIbWh itself is
+  // roster-scoped for processes like PSRI/ResMed (see OUR_AGENTS_BY_PROCESS
+  // above) specifically so KPI cards attribute missed calls to OUR agents
+  // only -- mixing that roster-scoped figure into the SLA ratio undercounts
+  // the denominator for any process that shares its line with non-roster
+  // extensions, which is exactly what caused SLA% > 100 for PSRI.
+  const agentMissedIbWhTotal = sumProcessDayConstant(daily, "Agent Missed IB WH Total");
   // Avg Pick Time (Step16) -- ring_start_time -> start_time per real agent
   // (matched by SIP against daywise_summary, same as AHT/Step5 -- excludes
   // transferred/queue/department pseudo-agent rows), covering both IB and
@@ -587,18 +597,26 @@ function aggregateProcess(rows, processName) {
     queueMissedWh, ivrMissedWh, serviceMissedWh, agentMissedIbWh,
     missedWorkingHours, missedNonWorkingHours, ibOfferedWorkingHours, ibOfferedNonWorkingHours,
     ibAnsweredWorkingHours, sla15sAnsweredWorkingHours,
-    // SLA denominator is OFFERED, not answered-only -- offered = ib (IB
-    // Bifurcation's "Answered", unfiltered, same figure in every process)
-    // + queueMissedWh + agentMissedIbWh. Deliberately excludes IVR Missed
-    // and Service Missed (WH): those never reached a human/queue decision
-    // point, so they shouldn't count against the 15s SLA ratio. Previously
-    // this used the full missedWorkingHours (Queue+IVR+Service+Agent) --
-    // changed per explicit request to Answer + Queue Missed + Agent Missed
-    // only. Both inputs go through the same date-range/process selection as
-    // everywhere else on the dashboard, so this always matches what's on screen.
-    sla15sOfferedForPercent: ib + queueMissedWh + agentMissedIbWh,
-    sla15sPercent: (ib + queueMissedWh + agentMissedIbWh) > 0
-      ? sla15sAnsweredWorkingHours / (ib + queueMissedWh + agentMissedIbWh) : 0,
+    // SLA denominator is OFFERED, not answered-only -- offered = Answered
+    // (working hours) + queueMissedWh + agentMissedIbWhTotal. Deliberately
+    // excludes IVR Missed and Service Missed (WH): those never reached a
+    // human/queue decision point, so they shouldn't count against the 15s
+    // SLA ratio. Previously this used the full missedWorkingHours
+    // (Queue+IVR+Service+Agent) -- changed per explicit request to Answer +
+    // Queue Missed + Agent Missed only.
+    //
+    // Uses ibAnsweredWorkingHours/agentMissedIbWhTotal (process-wide,
+    // unfiltered CDR totals), NOT ib/agentMissedIbWh (filtered to real-agent
+    // rows, and roster-scoped for PSRI/ResMed) -- sla15sAnsweredWorkingHours
+    // is itself unfiltered, so pairing it with a filtered denominator could
+    // (and for PSRI, did: 256/251 = 102%) push the ratio over 100% whenever
+    // a process shares its line with non-agent/non-roster extensions that
+    // still get answered calls. Both inputs go through the same date-range/
+    // process selection as everywhere else on the dashboard, so this still
+    // matches what's on screen.
+    sla15sOfferedForPercent: ibAnsweredWorkingHours + queueMissedWh + agentMissedIbWhTotal,
+    sla15sPercent: (ibAnsweredWorkingHours + queueMissedWh + agentMissedIbWhTotal) > 0
+      ? sla15sAnsweredWorkingHours / (ibAnsweredWorkingHours + queueMissedWh + agentMissedIbWhTotal) : 0,
     // Process-level Avg Pick Time (ring_start_time -> start_time), replacing
     // the Sheet-sourced APT KPI card -- blended across IB+OB, with the IB/OB
     // split shown alongside it. `apt` (Sheet-sourced, per-agent) is left
