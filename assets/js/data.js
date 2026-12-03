@@ -318,8 +318,9 @@ const RESMED_OUR_AGENTS = new Set(['Admin', 'Sagarika Bose', 'Avijit Dey', 'Guls
 // Kavneet Kaur / Anchal Singh are the departed agents Kajal Koshyari / Pooja
 // replaced (Oct 2026) -- kept here too so their earlier-in-month history
 // stays attributed to them instead of collapsing into "Non OM Agents". Same
-// reasoning for Sameer, replaced by Mukul Chand (Nov 2026).
-const PSRI_OUR_AGENTS = new Set(['Abhishek Raj', 'Abhishek Sharma', 'Kajal Koshyari', 'Kavneet Kaur', 'Monika Rani', 'Mukul Chand', 'Pooja', 'Anchal Singh', 'Sameer', 'Shivani khandelwal', 'Suraj']);
+// reasoning for Sameer, replaced by Mukul Chand, and for Abhishek Raj /
+// Abhishek Sharma, replaced by Chetan Yogi / Kokil respectively (Nov 2026).
+const PSRI_OUR_AGENTS = new Set(['Abhishek Raj', 'Abhishek Sharma', 'Chetan Yogi', 'Kajal Koshyari', 'Kavneet Kaur', 'Kokil', 'Monika Rani', 'Mukul Chand', 'Pooja', 'Anchal Singh', 'Sameer', 'Shivani khandelwal', 'Suraj']);
 // Looked up by processName wherever a metric needs to be restricted to a
 // process's own known roster instead of everyone sharing its telephony
 // line -- add an entry here (and build the matching Set above) as each
