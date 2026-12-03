@@ -538,8 +538,10 @@ function renderDashboard() {
   setTimeout(() => {
     const charts = window.CHARTS;
     const obNoAnswer = Math.max(0, (processData.outboundAll || 0) - (processData.obAnswered || 0));
+    // Working-hours-only, same reasoning as Missed Call % -- a call that
+    // arrived outside working hours isn't a real IB offer to bifurcate.
     charts.renderStatBar('statChartIB', ['Total', 'Answered', 'Missed'],
-      [processData.totalCalls || 0, processData.inboundAnswered || 0, processData.totalMissed || 0],
+      [(processData.inboundAnswered || 0) + (processData.missedWorkingHours || 0), processData.inboundAnswered || 0, processData.missedWorkingHours || 0],
       ['rgba(37,99,235,0.75)', 'rgba(5,150,105,0.75)', 'rgba(220,38,38,0.75)'], isDarkNow);
     const obDialedTotal = processData.outboundAll || 1;
     charts.renderStatBar('statChartOB', ['Dialed', 'Answered', 'No Answer'],

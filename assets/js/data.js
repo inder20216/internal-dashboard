@@ -998,7 +998,13 @@ async function fetchPsriAttendance(from, to) {
     if (!res.ok) throw new Error(`psri-attendance ${res.status}`);
     const data = await res.json();
     const rows = Array.isArray(data) ? data : (Array.isArray(data.data) ? data.data : []);
-    return rows.map(r => ({
+    // The webhook returns a {debug:true, ...} diagnostic object instead of real
+    // rows when no sheet rows match the requested date range (e.g. the TL
+    // hasn't updated the roster past that date yet) -- that's useful when
+    // testing the webhook directly in a browser, but it must never reach the
+    // dashboard as if it were a real attendance row (it has no agentName, and
+    // was silently rendering as a fake "0 of 0 shift-days" entry).
+    return rows.filter(r => r && !r.debug && r.agentName).map(r => ({
       agent: normalizeAgentName('PSRI', r.agentName),
       status: r.attnStatus || null,
       isLate: (r.isLate === null || r.isLate === undefined) ? null : Number(r.isLate) > 0,
