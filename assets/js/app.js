@@ -337,7 +337,7 @@ function renderDashboard() {
   data.currentState.dateFrom = origFrom;
   data.currentState.dateTo = origTo;
 
-  const cards = buildKPICards(processData, prevData);
+  const cards = buildKPICards(processData, prevData, processName);
   const topGroups = buildTopStatGroups(processData, processName);
   const label = processName || 'Overall Business Performance';
   const periodLabel = period === 'daily' ? 'Daily Snapshot' : period === 'weekly' ? 'Weekly Summary' : 'Monthly Report';
@@ -1119,7 +1119,7 @@ function buildStatusCard(c) {
     </div>`;
 }
 
-function buildKPICards(d, prevData) {
+function buildKPICards(d, prevData, processName) {
   const missedPct = (d.missedCallPercent || 0) * 100;
   const hangupPct = (d.hangupRate || 0) * 100;
   const obAnsPct = (d.obAnswerPercent || 0) * 100;
@@ -1193,19 +1193,22 @@ function buildKPICards(d, prevData) {
 
   // Based on Login Time crossing 9:30am per day/agent -- counts whatever
   // attendance data (Login Time) is currently present in combined_summary.
-  // For PSRI, this gets overridden once the roster-based attendance_summary
-  // data arrives (see insightsReady in renderDashboard) -- that compares each
-  // day's actual login against THAT DAY's own roster start time instead of a
-  // fixed company-wide 9:30 threshold, so it's a fairer per-agent definition
-  // of "late" than this fallback.
+  // Not meaningful for PSRI, which has its own roster-based attendance
+  // panel/stat bar (see psriAttendanceReady in renderDashboard) comparing
+  // each day's actual login against THAT DAY's own roster start time
+  // instead of a fixed company-wide 9:30 threshold -- so this card starts
+  // blank for PSRI and is filled in only from that roster data, never from
+  // the fixed-9:30 fallback below.
+  const lateLoginValue = processName === 'PSRI' ? '—' : (d.lateLogin || 0);
+  const lateLoginSub = processName === 'PSRI' ? 'Awaiting roster sync' : 'Logins after 9:30 AM';
   const lateLoginHtml = `<div class="kpi-card status-neutral">
       <div class="kpi-accent" style="background:var(--accent);"></div>
       <div class="kpi-header">
         <div class="kpi-icon-wrap" style="background:rgba(217,119,6,0.08);color:#d97706;"><i class="ti ti-clock-exclamation"></i></div>
       </div>
       <div class="kpi-label">Total Late Login</div>
-      <div class="kpi-value" id="lateLoginCount">${d.lateLogin || 0}</div>
-      <div class="kpi-sub" id="lateLoginSub">Logins after 9:30 AM</div>
+      <div class="kpi-value" id="lateLoginCount">${lateLoginValue}</div>
+      <div class="kpi-sub" id="lateLoginSub">${lateLoginSub}</div>
     </div>`;
 
   return statusHtml + trendHtml + pickTimeHtml + callbackHtml + lateLoginHtml;
