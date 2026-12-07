@@ -320,7 +320,9 @@ const RESMED_OUR_AGENTS = new Set(['Admin', 'Sagarika Bose', 'Avijit Dey', 'Guls
 // stays attributed to them instead of collapsing into "Non OM Agents". Same
 // reasoning for Sameer, replaced by Mukul Chand, and for Abhishek Raj /
 // Abhishek Sharma, replaced by Chetan Yogi / Kokil respectively (Nov 2026).
-const PSRI_OUR_AGENTS = new Set(['Abhishek Raj', 'Abhishek Sharma', 'Chetan Yogi', 'Kajal Koshyari', 'Kavneet Kaur', 'Kokil', 'Monika Rani', 'Mukul Chand', 'Pooja', 'Anchal Singh', 'Sameer', 'Shivani khandelwal', 'Suraj']);
+// Vasima (OM2306) is a further Dec 2026 replacement in the Abhishek Sharma
+// lineage -- Kokil kept here too in case her history isn't fully superseded.
+const PSRI_OUR_AGENTS = new Set(['Abhishek Raj', 'Abhishek Sharma', 'Chetan Yogi', 'Kajal Koshyari', 'Kavneet Kaur', 'Kokil', 'Monika Rani', 'Mukul Chand', 'Pooja', 'Anchal Singh', 'Sameer', 'Shivani khandelwal', 'Suraj', 'Vasima']);
 // Looked up by processName wherever a metric needs to be restricted to a
 // process's own known roster instead of everyone sharing its telephony
 // line -- add an entry here (and build the matching Set above) as each
@@ -1048,6 +1050,35 @@ async function fetchPsriAttendance(from, to) {
   }
 }
 
+/* ResMed Attendance -- same roster-vs-actual-login model as PSRI (see
+   fetchPsriAttendance above/resmed_attendance_webhook.json), read live from
+   its own SharePoint Attendance Tracker Excel, scoped to the dashboard's
+   selected date range. ResMed only. */
+async function fetchResmedAttendance(from, to) {
+  try {
+    const params = new URLSearchParams({ from, to });
+    const res = await fetch(`${INSIGHTS_BASE}resmed-attendance?${params.toString()}`);
+    if (!res.ok) throw new Error(`resmed-attendance ${res.status}`);
+    const data = await res.json();
+    const rows = Array.isArray(data) ? data : (Array.isArray(data.data) ? data.data : []);
+    return rows.filter(r => r && !r.debug && r.agentName).map(r => ({
+      agent: normalizeAgentName('ResMed', r.agentName),
+      date: r.reportDate || null,
+      status: r.attnStatus || null,
+      isLate: (r.isLate === null || r.isLate === undefined) ? null : Number(r.isLate) > 0,
+      lateBySec: (r.lateBySec === null || r.lateBySec === undefined) ? null : Number(r.lateBySec),
+      hasShift: !!r.rosterStart,
+      loggedIn: !!r.actualLogin,
+      rosterStart: r.rosterStart || null,
+      actualLogin: r.actualLogin || null,
+      count: 1
+    }));
+  } catch (err) {
+    console.error('fetchResmedAttendance failed:', err);
+    return [];
+  }
+}
+
 /* VMM Agent Productivity extras (Case Update / Case Logged Email / Resolved /
    Reminder) -- queried live from VMM's own CRM database (a separate MySQL
    instance from combined_summary), keyed by date+agent name the same way the
@@ -1240,7 +1271,7 @@ const APP_DATA = {
   fetchData, toNumber, formatPercent, excelDayToSeconds, secondsToHms,
   avgSeconds, sumSeconds, toSeconds, parseTimeToSeconds, computeDefaultRange,
   agentName, hasActivity, rowsInRange, latestActiveDate, parseLoginHour, emailHandled, normalizeAgentName,
-  fetchTrackerInsights, fetchHstSummary, fetchHstAllocationReport, fetchPsriObDetail, fetchPsriAttendance, fetchVmmProductivity, fetchNihonProductivity, fetchInfresProductivity
+  fetchTrackerInsights, fetchHstSummary, fetchHstAllocationReport, fetchPsriObDetail, fetchPsriAttendance, fetchResmedAttendance, fetchVmmProductivity, fetchNihonProductivity, fetchInfresProductivity
 };
 // sumNumber/avgNumber/sumSecondsRaw are used internally but also exposed for app.js
 APP_DATA.sumNumber = sumNumber;
