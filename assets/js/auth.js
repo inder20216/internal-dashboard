@@ -8,6 +8,7 @@
 
 const ACCESS_MAP = {
   'inder@openmind.in': { role: 'admin' },
+  'intern@openmind.in': { role: 'admin' },
   'amandeep@openmind.in': { role: 'user', processes: ['Baxter', 'ResMed', 'PSRI', 'LOTS', 'Infres', 'VMM', 'Nihon', 'Facility', 'ONDC'] },
   'naveen@openmind.in': { role: 'user', processes: ['Baxter', 'ResMed', 'PSRI', 'LOTS', 'Infres', 'VMM', 'Nihon', 'Facility', 'ONDC'] },
   'reenu.gupta@openmind.in': { role: 'user', processes: ['Baxter'] },
