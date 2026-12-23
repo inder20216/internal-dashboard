@@ -265,7 +265,9 @@ const AGENT_ALIASES = {
     'Anchal singh': 'Anchal Singh',
     'Kavneet': 'Kavneet Kaur',
     'Shivani': 'Shivani khandelwal',
-    'Shivani Khandelwal': 'Shivani khandelwal'
+    'Shivani Khandelwal': 'Shivani khandelwal',
+    'Mukul chand': 'Mukul Chand',
+    'Chetan yogi': 'Chetan Yogi'
   }
 };
 function normalizeAgentName(processName, rawAgentName) {
