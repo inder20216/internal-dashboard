@@ -1035,12 +1035,15 @@ async function fetchPsriAttendance(from, to) {
       // applied server-side before isLate is set) -- used to show how late,
       // not just whether late.
       lateBySec: (r.lateBySec === null || r.lateBySec === undefined) ? null : Number(r.lateBySec),
-      // hasShift: a real roster window was parsed for this day (excludes
-      // Week Off/Leave/NA rows, which have a Roster cell but not a "HH:MM to
-      // HH:MM" shift). loggedIn: they actually have a SparkTG login time
-      // that day, shift or not. Used for the Total Rostered / Total Logged
-      // In / Late Logins stat bar.
-      hasShift: !!r.rosterStart,
+      // hasShift: a real roster window was parsed for this day, OR the
+      // Roster cell says Training ("Traning" in the live sheet) -- a
+      // trainee is still an active rostered agent that day, just with no
+      // fixed shift start to judge lateness against (isLate above stays
+      // null either way, so late-rate is unaffected). Excludes genuine
+      // Week Off/Leave/NA rows, which have neither. loggedIn: they
+      // actually have a SparkTG login time that day, shift or not. Used
+      // for the Total Rostered / Total Logged In / Late Logins stat bar.
+      hasShift: !!r.rosterStart || /train/i.test(r.rosterText || ''),
       loggedIn: !!r.actualLogin,
       rosterStart: r.rosterStart || null,
       actualLogin: r.actualLogin || null,

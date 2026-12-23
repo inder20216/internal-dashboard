@@ -361,7 +361,7 @@ function renderDashboard() {
     ${topGroups}
 
     <div class="panel">
-      <div class="panel-header"><i class="ti ti-chart-bar"></i> Agent Productivity — Inbound Answered + Outbound + Email</div>
+      <div class="panel-header"><i class="ti ti-chart-bar"></i> Agent Productivity — Inbound Answered + Outbound${processName === 'PSRI' ? '' : ' + Email'}</div>
       <div class="panel-body"><div class="chart-container chart-container-lg" id="agentProductivityChart"></div></div>
     </div>
 
@@ -415,7 +415,7 @@ function renderDashboard() {
       </div>
     </div>` : ''}
 
-    ${processName === 'PSRI' ? `
+    ${(processName === 'PSRI' || processName === 'ResMed') ? `
     <div class="panel">
       <div class="panel-header"><i class="ti ti-calendar-event"></i> Attendance — Roster vs Actual Login (Agent Wise)</div>
       <div class="panel-body" id="attendanceInsightsBody"><div style="text-align:center;padding:20px;color:var(--muted);">Loading…</div></div>
@@ -569,7 +569,7 @@ function renderDashboard() {
     charts.renderStatBar('statChartMissedHours', ['WH', 'NWH'],
       [processData.missedWorkingHours || 0, processData.missedNonWorkingHours || 0],
       ['rgba(220,38,38,0.75)', 'rgba(107,114,128,0.75)'], isDarkNow);
-    charts.renderAgentProductivity('agentProductivityChart', processData.agents, isDarkNow);
+    charts.renderAgentProductivity('agentProductivityChart', processData.agents, isDarkNow, processName === 'PSRI' ? { removeEmailHandled: true, fields: [] } : undefined);
     charts.renderBreakDuration('breakDurationChart', processData.agents, isDarkNow);
     charts.renderAgentMissed('agentMissedChart', processData.agentMissedBreakdown, isDarkNow);
     charts.renderAgentAvgLogin('agentAvgLoginChart', processData.agents, isDarkNow);
@@ -590,7 +590,7 @@ function renderDashboard() {
   // one arrives, so whichever finishes last never clobbers what an earlier
   // one already added.
   let liveEmailAgents = null;
-  let productivityExtras = null;
+  let productivityExtras = (processName === 'PSRI') ? { removeEmailHandled: true, fields: [] } : null;
   function renderProductivityChart() {
     if (!document.getElementById('agentProductivityChart')) return;
     window.CHARTS.renderAgentProductivity('agentProductivityChart', liveEmailAgents || processData.agents, isDarkNow, productivityExtras || undefined);
@@ -677,10 +677,13 @@ function renderDashboard() {
     })
     : Promise.resolve();
 
-  // PSRI Attendance -- Roster vs actual login, read live from Excel on every
-  // request (no staging table, see psri_attendance_webhook.json/fetchPsriAttendance).
-  const psriAttendanceReady = processName === 'PSRI'
-    ? data.fetchPsriAttendance(range.from, range.to).then(attendance => {
+  // PSRI/ResMed Attendance -- Roster vs actual login, read live from each
+  // process's own Excel on every request (no staging table, see
+  // psri_attendance_webhook.json/resmed_attendance_webhook.json and
+  // fetchPsriAttendance/fetchResmedAttendance).
+  const attendanceFetchByProcess = { PSRI: data.fetchPsriAttendance, ResMed: data.fetchResmedAttendance };
+  const psriAttendanceReady = attendanceFetchByProcess[processName]
+    ? attendanceFetchByProcess[processName](range.from, range.to).then(attendance => {
       const attendanceEl = document.getElementById('attendanceInsightsBody');
       if (attendanceEl) attendanceEl.innerHTML = buildAttendanceInsights(attendance);
       // Override the KPI card's fixed-9:30 count/label with the roster-based figure.
@@ -1196,14 +1199,15 @@ function buildKPICards(d, prevData, processName) {
 
   // Based on Login Time crossing 9:30am per day/agent -- counts whatever
   // attendance data (Login Time) is currently present in combined_summary.
-  // Not meaningful for PSRI, which has its own roster-based attendance
-  // panel/stat bar (see psriAttendanceReady in renderDashboard) comparing
-  // each day's actual login against THAT DAY's own roster start time
-  // instead of a fixed company-wide 9:30 threshold -- so this card starts
-  // blank for PSRI and is filled in only from that roster data, never from
-  // the fixed-9:30 fallback below.
-  const lateLoginValue = processName === 'PSRI' ? '—' : (d.lateLogin || 0);
-  const lateLoginSub = processName === 'PSRI' ? 'Awaiting roster sync' : 'Logins after 9:30 AM';
+  // Not meaningful for PSRI/ResMed, which have their own roster-based
+  // attendance panel/stat bar (see psriAttendanceReady in renderDashboard)
+  // comparing each day's actual login against THAT DAY's own roster start
+  // time instead of a fixed company-wide 9:30 threshold -- so this card
+  // starts blank for those processes and is filled in only from that roster
+  // data, never from the fixed-9:30 fallback below.
+  const hasRosterAttendance = processName === 'PSRI' || processName === 'ResMed';
+  const lateLoginValue = hasRosterAttendance ? '—' : (d.lateLogin || 0);
+  const lateLoginSub = hasRosterAttendance ? 'Awaiting roster sync' : 'Logins after 9:30 AM';
   const lateLoginHtml = `<div class="kpi-card status-neutral">
       <div class="kpi-accent" style="background:var(--accent);"></div>
       <div class="kpi-header">
@@ -1243,7 +1247,7 @@ function buildTopStatGroups(d, processName) {
     <div class="stat-group-card">
       <div class="stat-group-title"><i class="ti ti-clock-off"></i> Missed — Working / Non-Working Hours</div>
       <div class="stat-group-chart" id="statChartMissedHours"></div>
-    </div>${processName === 'PSRI' ? `
+    </div>${(processName === 'PSRI' || processName === 'ResMed') ? `
     <div class="stat-group-card">
       <div class="stat-group-title"><i class="ti ti-calendar-event"></i> Attendance — Roster vs Login</div>
       <div class="stat-group-chart" id="statChartAttendance"></div>
