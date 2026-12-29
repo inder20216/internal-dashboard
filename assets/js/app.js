@@ -1719,7 +1719,7 @@ function buildAppreciationEscalationTable(agents) {
   const rows = agents
     .filter(a => (a.appreciationCount || 0) + (a.escalationCount || 0) > 0)
     .sort((a, b) => (b.appreciationCount || 0) - (a.appreciationCount || 0));
-  if (!rows.length) return '<div style="text-align:center;padding:30px;color:var(--muted);">No Appreciation or Escalation logged this month.</div>';
+  if (!rows.length) return '<div style="text-align:center;padding:30px;color:var(--muted);">No Appreciation or Escalation logged for this date range.</div>';
   return detailsWrap('Appreciation &amp; Escalation detail — agent wise', `<div class="table-wrap">
     <table>
       <thead><tr>
