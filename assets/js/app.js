@@ -83,8 +83,31 @@ function getPreviousRange(from, to) {
   return { from: fmt(prevFrom), to: fmt(prevTo) };
 }
 
+/* ── ROSTER (roster/ app, loaded once and kept; called again when the theme changes) ── */
+function renderRoster() {
+  const view = document.getElementById('viewRoster');
+  let frame = view.querySelector('iframe');
+  if (!frame) {
+    // follows the process selected on the dashboard; admin.html has none and shows all
+    const proc = new URLSearchParams(location.search).get('process');
+    const procs = proc === 'Facility' ? FACILITY_PROCESSES : proc ? [proc] : [];
+    const role = window.AUTH?.access?.role === 'admin' ? 'admin' : 'user';
+    frame = document.createElement('iframe');
+    frame.className = 'roster-frame';
+    frame.title = 'Agent Roster';
+    frame.src = 'roster/?embed=1&role=' + role + procs.map(p => '&process=' + encodeURIComponent(p)).join('');
+    const note = document.createElement('p');
+    note.className = 'roster-loading';
+    note.textContent = 'Loading roster…';
+    frame.onload = () => note.remove();
+    view.append(note, frame);
+  }
+  frame.contentDocument?.documentElement?.setAttribute('data-theme', isDark ? 'dark' : 'light');
+}
+
 /* ── NAVIGATION (process.html views: dashboard/agents/insights/chatbot) ── */
 function navigateTo(view) {
+  document.body.classList.toggle('roster-open', view === 'roster');
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
   const navItem = document.querySelector(`.nav-item[data-view="${view}"]`);
   if (navItem) navItem.classList.add('active');
@@ -117,6 +140,7 @@ function navigateTo(view) {
     case 'insights': renderInsights(); break;
     case 'chatbot': renderChatbot(); break;
     case 'reports': renderReports(); break;
+    case 'roster': renderRoster(); break;
   }
 }
 
