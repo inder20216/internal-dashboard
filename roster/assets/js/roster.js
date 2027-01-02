@@ -1,8 +1,10 @@
-﻿/* MIS Command Center — Agent Roster (standalone)
+﻿/* MIS Command Center — Agent Roster
    Exact MIS theme, HH:MM:SS shift timings.
-   Freeze rule: today + last 2 days are locked (read-only); future dates are editable.
+   Two ways in, same file: embedded in the (MSAL-gated) dashboard as an admin-
+   editable tab, or opened standalone/no-login as a read-only "see your roster"
+   link for the team -- admins can edit any date, past or future, no freeze window.
    Backed by a single n8n webhook (ROSTER_API_BASE) instead of a local server;
-   falls back to browser localStorage when opened directly (not via the dashboard). */
+   falls back to browser localStorage only when opened straight from disk (file://). */
 
 'use strict';
 
@@ -30,7 +32,10 @@ const ALL = 'All Processes'; // combined read-only view of every process roster
 let state = {
   useApi: location.protocol !== 'file:',
   apiDown: false,
-  canEdit: !EMBEDDED || ROLE === 'admin', // the dashboard says no for everyone but admins, and refuses their changes too
+  // Editing is only possible from inside the (MSAL-gated) dashboard, as an admin.
+  // Opened standalone/no-login (the public view-your-roster link), it's always
+  // read-only -- there's no identity to check there, so it can't be trusted to edit.
+  canEdit: EMBEDDED && ROLE === 'admin',
   today: '',
   frozenFrom: '',
   editableFrom: '',
@@ -82,18 +87,11 @@ function windowInfo() {
     maxBrowseDate: addDays(today, 365)
   };
 }
+/* TMs/Managers (state.canEdit) can create, edit or delete any date -- past,
+   today or future. There is no date-based freeze window: gating is purely
+   by role (admin vs. view-only), not by how old the date is. */
 function lockStatus(date) {
-  if (!state.canEdit) return { editable: false, reason: VIEW_ONLY };
-  const w = windowInfo();
-  if (date <= w.today) {
-    const days = diffDays(w.today, date);
-    let reason;
-    if (days === 0) reason = "Locked — today's roster is frozen. Only future dates can be edited.";
-    else if (days <= FREEZE_DAYS) reason = `Locked — last ${FREEZE_DAYS} days are frozen. Only future dates can be edited.`;
-    else reason = 'Locked — past roster is frozen. Only future dates can be edited.';
-    return { editable: false, reason };
-  }
-  return { editable: true, reason: '' };
+  return state.canEdit ? { editable: true, reason: '' } : { editable: false, reason: VIEW_ONLY };
 }
 function toSec(t) {
   const m = /^(\d{1,2}):([0-5]\d):([0-5]\d)$/.exec(String(t || '').trim());
@@ -323,7 +321,7 @@ async function boot() {
   if (toEl) { toEl.min = state.minBrowseDate; toEl.max = state.maxBrowseDate; toEl.value = state.toDate; }
   document.getElementById('topbarPeriodInfo').innerHTML =
     !state.canEdit ? '<span class="tpi-label"><strong>View only</strong></span>' :
-    `<span class="tpi-label">Frozen (IST): <strong>${state.frozenFrom}</strong> &rarr; <strong>${state.today}</strong> · Editable: <strong>${state.editableFrom}</strong> onwards</span>`;
+    `<span class="tpi-label">Full edit access — any date (IST), past or future</span>`;
   document.getElementById('loaderBar').style.width = '70%';
 
   state.currentDate = state.today;
@@ -680,11 +678,10 @@ function renderDirectory() {
 }
 function renderRules() {
   document.getElementById('rulesBody').innerHTML = `
-    <p style="font-weight:700;margin-bottom:8px;">Roster Freeze Policy (IST)</p>
+    <p style="font-weight:700;margin-bottom:8px;">Roster Edit Policy (IST)</p>
     <ul style="padding-left:20px;margin-bottom:14px;">
-      <li><strong>Today and the last ${FREEZE_DAYS} days are frozen</strong> (${state.frozenFrom} to ${state.today}) — they can be viewed &amp; exported, but cannot be created, edited or deleted.</li>
-      <li><strong>Future dates are editable</strong> (${state.editableFrom} onwards) — create, edit, delete or generate full rosters ahead of time.</li>
-      <li>The lock is enforced in both the UI and the server API, so direct requests for frozen dates are rejected.</li>
+      <li><strong>Admins (TM/Manager) can create, edit, delete or generate a roster for any date</strong> — past, today, or future. There is no freeze window.</li>
+      <li><strong>Everyone else is view-only.</strong> The permission is enforced both in the UI and by the server, so a direct request from a non-admin is rejected regardless of date.</li>
       <li><strong>Every process has its own roster</strong> with the same format, stored separately by <strong>date + process</strong>. Switch processes using the dropdown at the top; an agent can only be saved to their own process roster.</li>
       <li><strong>SIP, Process and Shift are backend-owned:</strong> resolved by the server from the MIS database (<code>essl_agent_mapping</code> + <code>process_shift_schedule</code>) — client-supplied values are ignored. Shift timings can be any start and end time; times that do not match a process shift are saved as Custom Shift.</li>
       <li>All shift start, end, duration, break, login, logout and late-by values are stored and displayed to the second (<strong>HH:MM:SS</strong>).</li>
@@ -725,7 +722,7 @@ function openEntryModal(entryId, date) {
     `${entry ? 'Edit' : 'Add'} ${state.currentProcess === ALL ? '' : state.currentProcess + ' '}Roster Entry`;
   document.getElementById('fId').value = entry ? entry.id : '';
   const dateEl = document.getElementById('fDate');
-  dateEl.min = state.editableFrom;
+  dateEl.min = state.minBrowseDate; // admins can back-date freely -- no freeze window
   dateEl.max = state.maxBrowseDate;
   dateEl.value = entry ? entry.date : (date || (lockStatus(state.currentDate).editable ? state.currentDate : state.editableFrom));
   document.getElementById('fCarry').checked = true;
@@ -979,7 +976,7 @@ function showDetail(id) {
     ['Roster Start', e.shiftStart, true], ['Roster End', e.shiftEnd, true], ['Shift Duration', e.duration || fmtSec((toSec(e.shiftEnd) || 0) - (toSec(e.shiftStart) || 0)), true],
     ['Break Duration', e.breakDuration || '00:00:00', true], ['Actual Login', e.actualLogin || '—', true], ['Actual Logout', e.actualLogout || '—', true],
     ['Late By', (e.isLate || (e.lateBy && toSec(e.lateBy) > 0)) ? e.lateBy : '00:00:00', true],
-    ['Edit Window', lockStatus(e.date).editable ? 'Editable (future date)' : 'Locked (today / last 2 days / past)', false],
+    ['Edit Access', lockStatus(e.date).editable ? 'Editable (admin)' : 'View only', false],
     ['Remarks', e.remarks || '—', false], ['Last Updated', e.updatedAt || '—', true], ['Entry ID', e.id, true]
   ];
   document.getElementById('detailGrid').innerHTML = fields.map(([l, v, mono]) =>
