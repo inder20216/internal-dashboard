@@ -284,20 +284,30 @@ async function boot() {
     state.directory = b.directory;
     state.processes = b.processNames || processNames();
   } catch (err) {
-    if (state.useApi) throw err; // never show sample or browser-only data as if it were real
     const w = windowInfo();
     state.today = w.today;
     state.frozenFrom = w.frozenFrom;
     state.editableFrom = w.editableFrom;
     state.minBrowseDate = w.minBrowseDate;
     state.maxBrowseDate = w.maxBrowseDate;
-    const local = localStore();
-    state.directory = local.directory;
-    state.allRosters = local.rosters;
+    if (state.useApi) {
+      // Dashboard-embedded, but the n8n backend isn't reachable (not built yet, or
+      // down) -- show the full shell read-only instead of leaving the preloader
+      // stuck forever, so layout/behaviour can be reviewed either way.
+      state.apiDown = true;
+      state.canEdit = false;
+      document.documentElement.classList.add('view-only');
+      state.directory = { processes: [], agents: [] };
+      toast('Roster backend not connected yet — showing layout only, nothing is saved.', 'error');
+    } else {
+      const local = localStore();
+      state.directory = local.directory;
+      state.allRosters = local.rosters;
+    }
   }
 
   const wanted = new URLSearchParams(location.search).get('process');
-  if (SELECTED.length && !processNames().length) throw new Error(`there is no roster for ${SELECTED.join(', ')}`);
+  if (!state.apiDown && SELECTED.length && !processNames().length) throw new Error(`there is no roster for ${SELECTED.join(', ')}`);
   if (SELECTED.length > 1) state.currentProcess = ALL;
   else if (processNames().includes(wanted)) state.currentProcess = wanted;
   document.documentElement.classList.toggle('one-process', SELECTED.length === 1);
@@ -354,6 +364,16 @@ async function applyDateRange() {
 }
 
 async function refreshAll() {
+  if (state.apiDown) {
+    // Already told the user once in boot(); just keep the shell rendering
+    // (empty table, empty directory) instead of spinning forever.
+    state.allRosters = {};
+    await loadDate(state.currentDate || state.editableFrom);
+    renderProcessBar();
+    renderDirectory();
+    renderRules();
+    return;
+  }
   try {
     const from = state.fromDate || addDays(state.today, -30);
     const to = state.toDate || addDays(state.today, 90);
